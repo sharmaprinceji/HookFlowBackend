@@ -10,6 +10,7 @@ import { env } from "./config/env";
 import { logger } from "./config/logger";
 
 import healthRoutes from "./shared/routes/health.routes";
+import authRoutes from "./modules/auth/routes/auth.routes";
 
 const app = express();
 
@@ -44,6 +45,8 @@ app.use(
 
 // Health routes
 app.use("/health", healthRoutes);
+
+app.use("/api/v1/auth", authRoutes);
 
 // Root route
 app.get("/", (_req, res) => {
