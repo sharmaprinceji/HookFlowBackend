@@ -1,17 +1,29 @@
-
 import { userRepository } from "../../users/repositories/user.repository.js";
 import { UserStatus } from "../../users/models/user.model.js";
+import { sessionRepository } from "../repositories/session.repository.js";
+
 import {
   hashPassword,
   comparePassword,
 } from "../../../shared/utils/password.util.js";
+
 import {
   generateAccessToken,
   generateRefreshToken,
 } from "../../../shared/utils/jwt.util.js";
+
+import {
+  generateSessionId,
+  hashRefreshToken,
+} from "../../../shared/utils/token.util.js";
+
 import { AppError } from "../../../shared/errors/app-errors.js";
+
 import type { RegisterDTO } from "../dto/register.dto.js";
 import type { LoginDTO } from "../dto/login.dto.js";
+
+import { verifyRefreshToken } from "../../../shared/utils/jwt.util.js";
+import type { RefreshTokenDTO } from "../dto/refresh-token.dto.js";
 
 export interface RegisteredUser {
   id: string;
@@ -39,7 +51,6 @@ export interface LoginResponse {
 }
 
 class AuthService {
-  // REGISTER
   async register(data: RegisterDTO): Promise<RegisteredUser> {
     const email = data.email.toLowerCase().trim();
 
@@ -88,11 +99,9 @@ class AuthService {
     }
   }
 
-  // LOGIN
   async login(data: LoginDTO): Promise<LoginResponse> {
     const email = data.email.toLowerCase().trim();
 
-    // 1. Find user with password hash.
     const user = await userRepository.findByEmailWithPassword(email);
 
     if (!user) {
@@ -103,7 +112,6 @@ class AuthService {
       );
     }
 
-    // 2. Check account status.
     if (user.status !== UserStatus.ACTIVE) {
       throw new AppError(
         "Your account is not active",
@@ -112,7 +120,6 @@ class AuthService {
       );
     }
 
-    // 3. Verify password.
     const isPasswordValid = await comparePassword(
       data.password,
       user.passwordHash
@@ -126,16 +133,33 @@ class AuthService {
       );
     }
 
-    // 4. Generate JWT tokens.
+    // Generate a unique MongoDB ObjectId for this login session.
+    const sessionId = generateSessionId();
+
     const tokenPayload = {
       userId: user._id.toString(),
       email: user.email,
+      sessionId,
     };
 
     const accessToken = generateAccessToken(tokenPayload);
     const refreshToken = generateRefreshToken(tokenPayload);
 
-    // 5. Return safe user information and tokens.
+    // Store only the hash of the refresh token.
+    const refreshTokenHash = hashRefreshToken(refreshToken);
+
+    // Refresh token validity: 7 days.
+    const expiresAt = new Date(
+      Date.now() + 7 * 24 * 60 * 60 * 1000
+    );
+
+    await sessionRepository.create({
+      sessionId,
+      userId: user._id.toString(),
+      refreshTokenHash,
+      expiresAt,
+    });
+
     return {
       user: {
         id: user._id.toString(),
@@ -151,6 +175,166 @@ class AuthService {
         expiresIn: 900,
       },
     };
+  }
+
+  async refreshTokens(data: RefreshTokenDTO): Promise<LoginResponse["tokens"]> {
+    let payload;
+
+    // 1. Verify the refresh token signature and expiry.
+    try {
+      payload = verifyRefreshToken(data.refreshToken);
+    } catch {
+      throw new AppError(
+        "Invalid or expired refresh token",
+        401,
+        "INVALID_REFRESH_TOKEN"
+      );
+    }
+
+    // 2. Find the active MongoDB session.
+    const session = await sessionRepository.findActiveById(
+      payload.sessionId
+    );
+
+    if (!session) {
+      throw new AppError(
+        "Session is invalid, expired, or revoked",
+        401,
+        "SESSION_NOT_ACTIVE"
+      );
+    }
+
+    // 3. Confirm that the session belongs to the token's user.
+    if (session.userId.toString() !== payload.userId) {
+      throw new AppError(
+        "Invalid refresh token",
+        401,
+        "INVALID_REFRESH_TOKEN"
+      );
+    }
+
+    // 4. Compare the supplied token's hash with the stored hash.
+    const oldRefreshTokenHash = hashRefreshToken(data.refreshToken);
+
+    if (oldRefreshTokenHash !== session.refreshTokenHash) {
+      throw new AppError(
+        "Refresh token has already been used or is invalid",
+        401,
+        "REFRESH_TOKEN_REUSED"
+      );
+    }
+
+    // 5. Confirm that the user still exists and is active.
+    const user = await userRepository.findById(payload.userId);
+
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      throw new AppError(
+        "User account is not active",
+        403,
+        "ACCOUNT_NOT_ACTIVE"
+      );
+    }
+
+    // 6. Generate a new token pair for the same session.
+    const tokenPayload = {
+      userId: user._id.toString(),
+      email: user.email,
+      sessionId: payload.sessionId,
+    };
+
+    const accessToken = generateAccessToken(tokenPayload);
+    const refreshToken = generateRefreshToken(tokenPayload);
+
+    const newRefreshTokenHash = hashRefreshToken(refreshToken);
+
+    const newExpiresAt = new Date(
+      Date.now() + 7 * 24 * 60 * 60 * 1000
+    );
+
+    // 7. Atomically replace the old refresh token hash.
+    const rotated = await sessionRepository.rotateRefreshToken(
+      payload.sessionId,
+      oldRefreshTokenHash,
+      newRefreshTokenHash,
+      newExpiresAt
+    );
+
+    if (!rotated) {
+      throw new AppError(
+        "Refresh token has already been used or is invalid",
+        401,
+        "REFRESH_TOKEN_REUSED"
+      );
+    }
+
+    return {
+      accessToken,
+      refreshToken,
+      tokenType: "Bearer",
+      expiresIn: 900,
+    };
+  }
+
+  async logout(data: RefreshTokenDTO): Promise<void> {
+    let payload;
+
+    // 1. Verify refresh token.
+    try {
+      payload = verifyRefreshToken(data.refreshToken);
+    } catch {
+      throw new AppError(
+        "Invalid or expired refresh token",
+        401,
+        "INVALID_REFRESH_TOKEN"
+      );
+    }
+
+    // 2. Find active session.
+    const session = await sessionRepository.findActiveById(
+      payload.sessionId
+    );
+
+    if (!session) {
+      throw new AppError(
+        "Session is invalid, expired, or already revoked",
+        401,
+        "SESSION_NOT_ACTIVE"
+      );
+    }
+
+    // 3. Verify session ownership.
+    if (session.userId.toString() !== payload.userId) {
+      throw new AppError(
+        "Invalid refresh token",
+        401,
+        "INVALID_REFRESH_TOKEN"
+      );
+    }
+
+    // 4. Verify that this exact refresh token is current.
+    const refreshTokenHash = hashRefreshToken(data.refreshToken);
+
+    if (refreshTokenHash !== session.refreshTokenHash) {
+      throw new AppError(
+        "Invalid or already rotated refresh token",
+        401,
+        "INVALID_REFRESH_TOKEN"
+      );
+    }
+
+    // 5. Revoke the session atomically.
+    const revoked = await sessionRepository.revokeSession(
+      payload.sessionId,
+      refreshTokenHash
+    );
+
+    if (!revoked) {
+      throw new AppError(
+        "Session could not be revoked",
+        401,
+        "SESSION_NOT_ACTIVE"
+      );
+    }
   }
 }
 

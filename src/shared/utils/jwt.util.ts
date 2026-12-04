@@ -1,18 +1,16 @@
-
-import jwt, { type SignOptions } from "jsonwebtoken";
+import jwt from "jsonwebtoken";
 import { env } from "../../config/env.js";
 
 export interface JwtPayload {
   userId: string;
   email: string;
+  sessionId: string;
 }
 
 const ACCESS_TOKEN_EXPIRY = "15m";
 const REFRESH_TOKEN_EXPIRY = "7d";
 
-export const generateAccessToken = (
-  payload: JwtPayload
-): string => {
+export const generateAccessToken = (payload: JwtPayload): string => {
   return jwt.sign(payload, env.JWT_ACCESS_SECRET, {
     expiresIn: ACCESS_TOKEN_EXPIRY,
     issuer: "hookflow",
@@ -20,9 +18,7 @@ export const generateAccessToken = (
   });
 };
 
-export const generateRefreshToken = (
-  payload: JwtPayload
-): string => {
+export const generateRefreshToken = (payload: JwtPayload): string => {
   return jwt.sign(payload, env.JWT_REFRESH_SECRET, {
     expiresIn: REFRESH_TOKEN_EXPIRY,
     issuer: "hookflow",
@@ -30,18 +26,14 @@ export const generateRefreshToken = (
   });
 };
 
-export const verifyAccessToken = (
-  token: string
-): JwtPayload => {
+export const verifyAccessToken = (token: string): JwtPayload => {
   return jwt.verify(token, env.JWT_ACCESS_SECRET, {
     issuer: "hookflow",
     audience: "hookflow-api",
   }) as JwtPayload;
 };
 
-export const verifyRefreshToken = (
-  token: string
-): JwtPayload => {
+export const verifyRefreshToken = (token: string): JwtPayload => {
   return jwt.verify(token, env.JWT_REFRESH_SECRET, {
     issuer: "hookflow",
     audience: "hookflow-api",
