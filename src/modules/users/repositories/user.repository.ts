@@ -1,5 +1,5 @@
 
-import { UserModel, type IUser, type UserDocument } from "../models/user.model";
+import { UserModel, type IUser, type UserDocument } from "../models/user.model.js";
 
 export type CreateUserInput = Pick<
   IUser,

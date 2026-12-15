@@ -1,7 +1,7 @@
 
 import { Router } from "express";
 import mongoose from "mongoose";
-import { redisManager } from "../config/redis";
+import { redisManager } from "../config/redis.js";
 
 const router = Router();
 

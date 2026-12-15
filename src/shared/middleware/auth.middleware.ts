@@ -6,11 +6,7 @@ import { userRepository } from "../../modules/users/repositories/user.repository
 import { UserStatus } from "../../modules/users/models/user.model.js";
 import { AppError } from "../errors/app-errors.js";
 
-export const authenticate = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
+export const authenticate = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
   try {
     // 1. Extract Authorization header.
     const authorization = req.headers.authorization;

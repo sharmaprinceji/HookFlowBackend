@@ -4,13 +4,14 @@ import helmet from "helmet";
 import cors from "cors";
 import compression from "compression";
 import cookieParser from "cookie-parser";
-import pinoHttp from "pino-http";
+import { pinoHttp } from "pino-http";
 
-import { env } from "./config/env";
-import { logger } from "./config/logger";
+import { env } from "./config/env.js";
+import { logger } from "./config/logger.js";
 
-import healthRoutes from "./shared/routes/health.routes";
-import authRoutes from "./modules/auth/routes/auth.routes";
+import healthRoutes from "./shared/routes/health.routes.js";
+import authRoutes from "./modules/auth/routes/auth.routes.js"; 
+import healthroutes from "./routes/health.routes.js";
 
 const app = express();
 
@@ -47,6 +48,7 @@ app.use(
 app.use("/health", healthRoutes);
 
 app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/health",healthroutes);
 
 // Root route
 app.get("/", (_req, res) => {

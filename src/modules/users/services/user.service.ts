@@ -1,8 +1,8 @@
 
-import { userRepository } from "../../users/repositories/user.repository";
-import { hashPassword } from "../../../shared/utils/password.util";
-import { AppError } from "../../../shared/errors/app-errors";
-import type { RegisterDTO } from "../dto/register.dto";
+import { userRepository } from "../../users/repositories/user.repository.js";
+import { hashPassword } from "../../../shared/utils/password.util.js";
+import { AppError } from "../../../shared/errors/app-errors.js";
+import type { RegisterDTO } from "../dto/register.dto.js";
 
 export interface RegisteredUser {
   id: string;
