@@ -12,6 +12,7 @@ import { logger } from "./config/logger.js";
 import healthRoutes from "./shared/routes/health.routes.js";
 import authRoutes from "./modules/auth/routes/auth.routes.js"; 
 import healthroutes from "./routes/health.routes.js";
+import userRoutes from "./modules/users/routes/user.routes.js";
 
 const app = express();
 
@@ -49,6 +50,7 @@ app.use("/health", healthRoutes);
 
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/health",healthroutes);
+app.use("/api/v1/users", userRoutes);
 
 // Root route
 app.get("/", (_req, res) => {

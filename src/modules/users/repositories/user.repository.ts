@@ -73,6 +73,26 @@ class UserRepository {
 
     return result.deletedCount > 0;
   }
+
+
+  async updateProfile(
+    userId: string,
+    data: { name: string }
+  ): Promise<UserDocument | null> {
+    return UserModel.findByIdAndUpdate(
+      userId,
+      {
+        $set: {
+          name: data.name,
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+      }
+    );
+  }
+
 }
 
 export const userRepository = new UserRepository();

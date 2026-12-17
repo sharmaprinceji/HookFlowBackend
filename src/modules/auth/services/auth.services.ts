@@ -275,8 +275,6 @@ class AuthService {
     };
   }
 
-
-
   async logout(
     userId: string,
     sessionId: string

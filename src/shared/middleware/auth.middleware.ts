@@ -76,11 +76,12 @@ export const authenticate = async (req: Request, _res: Response, next: NextFunct
     }
 
     // 6. Attach authenticated identity to Express request.
-    req.user = {
-      userId: user._id.toString(),
-      email: user.email,
-      sessionId: payload.sessionId,
-    };
+   req.user = {
+  userId: user._id.toString(),
+  email: user.email,
+  sessionId: payload.sessionId,
+  role: user.role,
+};
 
     next();
   } catch (error) {

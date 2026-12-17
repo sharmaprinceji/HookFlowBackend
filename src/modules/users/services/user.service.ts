@@ -1,72 +1,75 @@
 
-import { userRepository } from "../../users/repositories/user.repository.js";
-import { hashPassword } from "../../../shared/utils/password.util.js";
+import { userRepository } from "../repositories/user.repository.js";
 import { AppError } from "../../../shared/errors/app-errors.js";
-import type { RegisterDTO } from "../dto/register.dto.js";
+import type { UpdateProfileDTO } from "../dto/update-profile.dto.js";
 
-export interface RegisteredUser {
+export interface UserProfile {
   id: string;
   name: string;
   email: string;
   status: string;
+  role:string;
   emailVerified: boolean;
   createdAt: Date;
+  updatedAt: Date;
 }
 
-class AuthService {
-  async register(data: RegisterDTO): Promise<RegisteredUser> {
-    const email = data.email.toLowerCase().trim();
+class UserService {
+  private toProfile(user: {
+    _id: { toString(): string };
+    name: string;
+    email: string;
+    status: string;
+    role:string;
+    emailVerified: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+  }): UserProfile {
+    return {
+      id: user._id.toString(),
+      name: user.name,
+      email: user.email,
+      status: user.status,
+      role:user.role,
+      emailVerified: user.emailVerified,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    };
+  }
 
-    // 1. Check whether the email already exists.
-    const existingUser = await userRepository.findByEmail(email);
+  async getMyProfile(userId: string): Promise<UserProfile> {
+    const user = await userRepository.findById(userId);
 
-    if (existingUser) {
+    if (!user) {
       throw new AppError(
-        "An account with this email already exists",
-        409,
-        "EMAIL_ALREADY_EXISTS"
+        "User not found",
+        404,
+        "USER_NOT_FOUND"
       );
     }
 
-    // 2. Hash the password.
-    const passwordHash = await hashPassword(data.password);
+    return this.toProfile(user);
+  }
 
-    try {
-      // 3. Create the user.
-      const user = await userRepository.createUser({
-        name: data.name.trim(),
-        email,
-        passwordHash,
-      });
+  async updateMyProfile(
+    userId: string,
+    data: UpdateProfileDTO
+  ): Promise<UserProfile> {
+    const user = await userRepository.updateProfile(
+      userId,
+      data
+    );
 
-      // 4. Return only safe user information.
-      return {
-        id: user._id.toString(),
-        name: user.name,
-        email: user.email,
-        status: user.status,
-        emailVerified: user.emailVerified,
-        createdAt: user.createdAt,
-      };
-    } catch (error: unknown) {
-      // Handle concurrent registration attempts.
-      // MongoDB duplicate key error code: 11000.
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        "code" in error &&
-        error.code === 11000
-      ) {
-        throw new AppError(
-          "An account with this email already exists",
-          409,
-          "EMAIL_ALREADY_EXISTS"
-        );
-      }
-
-      throw error;
+    if (!user) {
+      throw new AppError(
+        "User not found",
+        404,
+        "USER_NOT_FOUND"
+      );
     }
+
+    return this.toProfile(user);
   }
 }
 
-export const authService = new AuthService();
+export const userService = new UserService();
