@@ -8,8 +8,13 @@ declare global {
         sessionId: string;
         role: "USER" | "ADMIN";
       };
+
+      apiKeyAuth?: {
+        userId: string;
+        apiKeyId: string;
+      };
     }
   }
 }
 
-export {};
+export { };

@@ -13,6 +13,10 @@ import healthRoutes from "./shared/routes/health.routes.js";
 import authRoutes from "./modules/auth/routes/auth.routes.js"; 
 import healthroutes from "./routes/health.routes.js";
 import userRoutes from "./modules/users/routes/user.routes.js";
+import auditLogRoutes from "./modules/users/routes/audit-log.routes.js";
+import webhookRoutes from "./modules/webhooks/routes/webhook.routes.js";
+import apiKeyRoutes from "./modules/api-keys/routes/api-key.routes.js";
+import eventRoutes from "./modules/events/routes/event.routes.js";
 
 const app = express();
 
@@ -51,6 +55,10 @@ app.use("/health", healthRoutes);
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/health",healthroutes);
 app.use("/api/v1/users", userRoutes);
+app.use("/api/v1/users/audit-logs", auditLogRoutes);
+app.use("/api/v1/webhooks", webhookRoutes);
+app.use("/api/v1/api-keys", apiKeyRoutes);
+app.use("/api/v1/events", eventRoutes);
 
 // Root route
 app.get("/", (_req, res) => {

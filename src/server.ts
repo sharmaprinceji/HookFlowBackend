@@ -4,6 +4,9 @@ import { database } from "./config/database.js";
 import { redisManager } from "./config/redis.js";
 import { logger } from "./config/logger.js";
 
+import { eventQueue, closeEventQueue } from "./infrastructure/queue/event.queue.js";
+import { outboxPublisherWorker } from "./infrastructure/workers/outbox-publisher.worker.js";
+
 import app from "./app.js";
 import type { Server } from "node:http";
 
@@ -14,25 +17,23 @@ const startServer = async (): Promise<void> => {
   try {
     logger.info("Starting HookFlow...");
 
-    // 1. Initialize MongoDB
+    // 1. Initialize MongoDB.
     await database.connect();
-
     logger.info("MongoDB initialized");
 
-    // 2. Redis is optional until infrastructure setup is completed.
-    // Enable this when Redis is available.
-    // await redisManager.connect();
+    // 2. Initialize Redis for application operations.
+    const redis = redisManager.connect();
+    await redis.ping();
+    logger.info("Application Redis initialized");
 
-    if (env.NODE_ENV === "production") {
-      const redis = redisManager.connect();
+    // 3. Wait for the dedicated BullMQ Redis connection.
+    await eventQueue.waitUntilReady();
+    logger.info("BullMQ Redis initialized");
 
-      // Wait until Redis is reachable before accepting requests.
-      await redis.ping();
+    // 4. Start Outbox publisher worker.
+    outboxPublisherWorker.start();
 
-      logger.info("Redis initialized");
-    }
-
-    // 3. Start HTTP server only after required dependencies are ready.
+    // 5. Start HTTP server.
     httpServer = await new Promise<Server>((resolve, reject) => {
       const server = app.listen(env.PORT, () => {
         resolve(server);
@@ -46,13 +47,11 @@ const startServer = async (): Promise<void> => {
       "HookFlow server started successfully"
     );
   } catch (error) {
-    logger.fatal(
-      { err: error },
-      "HookFlow startup failed"
-    );
+    logger.fatal({ err: error }, "HookFlow startup failed");
 
-    // Attempt cleanup even when startup fails.
     await Promise.allSettled([
+      outboxPublisherWorker.stop(),
+      closeEventQueue(),
       redisManager.disconnect(),
       database.disconnect(),
     ]);
@@ -66,14 +65,19 @@ const shutdown = async (signal: string): Promise<void> => {
 
   isShuttingDown = true;
 
-  logger.info(
-    { signal },
-    "Graceful shutdown initiated"
-  );
+  logger.info({ signal }, "Graceful shutdown initiated");
 
   let shutdownFailed = false;
 
-  // 1. Stop accepting new HTTP requests.
+  // 1. Stop the Outbox publisher.
+  try {
+    await outboxPublisherWorker.stop();
+  } catch (error) {
+    shutdownFailed = true;
+    logger.error({ err: error }, "Outbox worker shutdown failed");
+  }
+
+  // 2. Stop accepting new HTTP requests.
   if (httpServer) {
     const server = httpServer;
     httpServer = undefined;
@@ -81,27 +85,21 @@ const shutdown = async (signal: string): Promise<void> => {
     try {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => {
-          if (error) {
-            reject(error);
-          } else {
-            resolve();
-          }
+          if (error) reject(error);
+          else resolve();
         });
       });
 
       logger.info("HTTP server closed");
     } catch (error) {
       shutdownFailed = true;
-
-      logger.error(
-        { err: error },
-        "HTTP server shutdown failed"
-      );
+      logger.error({ err: error }, "HTTP server shutdown failed");
     }
   }
 
-  // 2. Close infrastructure connections independently.
+  // 3. Close queue and infrastructure connections.
   const results = await Promise.allSettled([
+    closeEventQueue(),
     redisManager.disconnect(),
     database.disconnect(),
   ]);
@@ -109,7 +107,6 @@ const shutdown = async (signal: string): Promise<void> => {
   for (const result of results) {
     if (result.status === "rejected") {
       shutdownFailed = true;
-
       logger.error(
         { err: result.reason },
         "Infrastructure shutdown failed"
@@ -126,7 +123,7 @@ const shutdown = async (signal: string): Promise<void> => {
   logger.info("HookFlow shutdown completed successfully");
 };
 
-// Handle operating system termination signals.
+// Operating system termination signals.
 process.on("SIGINT", () => {
   void shutdown("SIGINT");
 });
