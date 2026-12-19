@@ -24,11 +24,15 @@ import {
     deliveryRepository,
 } from "../../modules/deliveries/repositories/delivery.repository.js";
 
+import {
+    workerHealthRegistry,
+} from "./worker-health.registry.js";
+
 let eventConsumerWorker: Worker<EventQueuePayload> | null = null;
 let workerConnection: Redis | null = null;
 
 async function processEvent(
-    job: Job<EventQueuePayload>
+    job: Job<EventQueuePayload>,
 ): Promise<void> {
     const { eventId } = job.data;
 
@@ -38,7 +42,7 @@ async function processEvent(
 
     logger.info(
         { jobId: job.id, eventId },
-        "Processing event"
+        "Processing event",
     );
 
     // 1. Fetch event from MongoDB.
@@ -52,7 +56,7 @@ async function processEvent(
     const matchingWebhooks =
         await webhookRepository.findActiveByEvent(
             event.userId.toString(),
-            event.eventName
+            event.eventName,
         );
 
     if (matchingWebhooks.length === 0) {
@@ -62,7 +66,7 @@ async function processEvent(
                 eventName: event.eventName,
                 matchedWebhookCount: 0,
             },
-            "No matching active webhooks found"
+            "No matching active webhooks found",
         );
 
         return;
@@ -74,43 +78,42 @@ async function processEvent(
             eventName: event.eventName,
             matchedWebhookCount: matchingWebhooks.length,
         },
-        "Matching webhooks found"
+        "Matching webhooks found",
     );
 
     // 3. Create/retrieve delivery records and enqueue delivery jobs.
     const deliveryResults = await Promise.allSettled(
         matchingWebhooks.map(async (webhook) => {
-            const delivery = await deliveryRepository.createIfNotExists({
-                userId: event.userId.toString(),
-                eventId: event._id.toString(),
-                webhookId: webhook._id.toString(),
-                maxAttempts: 10,
-            });
+            const delivery =
+                await deliveryRepository.createIfNotExists({
+                    userId: event.userId.toString(),
+                    eventId: event._id.toString(),
+                    webhookId: webhook._id.toString(),
+                    maxAttempts: 10,
+                });
 
             const deliveryId = delivery._id.toString();
 
             await deliveryQueue.add(
                 "webhook.deliver",
-                {
-                    deliveryId,
-                },
+                { deliveryId },
                 {
                     jobId: `delivery-${deliveryId}`,
-                }
+                },
             );
 
             return deliveryId;
-        })
+        }),
     );
 
     // 4. Calculate results.
     const successfulCount = deliveryResults.filter(
-        (result) => result.status === "fulfilled"
+        (result) => result.status === "fulfilled",
     ).length;
 
     const failedResults = deliveryResults.filter(
         (result): result is PromiseRejectedResult =>
-            result.status === "rejected"
+            result.status === "rejected",
     );
 
     logger.info(
@@ -120,7 +123,7 @@ async function processEvent(
             successfulJobs: successfulCount,
             failedJobs: failedResults.length,
         },
-        "Delivery jobs enqueued"
+        "Delivery jobs enqueued",
     );
 
     // 5. Throw errors so BullMQ can retry the event job.
@@ -128,11 +131,11 @@ async function processEvent(
         const errors = failedResults.map((result) =>
             result.reason instanceof Error
                 ? result.reason.message
-                : "Unknown delivery queue error"
+                : "Unknown delivery queue error",
         );
 
         throw new Error(
-            `Failed to enqueue delivery jobs: ${errors.join("; ")}`
+            `Failed to enqueue delivery jobs: ${errors.join("; ")}`,
         );
     }
 }
@@ -143,58 +146,99 @@ export async function startEventConsumerWorker(): Promise<void> {
         return;
     }
 
-    workerConnection = new Redis(env.REDIS_URL, {
-        maxRetriesPerRequest: null,
-        enableReadyCheck: true,
-        connectTimeout: 10000,
-        retryStrategy: (times: number) =>
-            Math.min(times * 500, 5000),
-    });
+    workerHealthRegistry.markStarting("eventConsumer");
 
-    eventConsumerWorker = new Worker<EventQueuePayload>(
-        EVENT_QUEUE_NAME,
-        processEvent,
-        {
-            connection: workerConnection,
-            concurrency: 5,
+    try {
+        workerConnection = new Redis(env.REDIS_URL, {
+            maxRetriesPerRequest: null,
+            enableReadyCheck: true,
+            connectTimeout: 10000,
+            retryStrategy: (times: number) =>
+                Math.min(times * 500, 5000),
+        });
+
+        eventConsumerWorker = new Worker<EventQueuePayload>(
+            EVENT_QUEUE_NAME,
+            processEvent,
+            {
+                connection: workerConnection,
+                concurrency: 5,
+            },
+        );
+
+        eventConsumerWorker.on("ready", () => {
+            workerHealthRegistry.markRunning("eventConsumer");
+
+            logger.info("Event consumer worker is ready");
+        });
+
+        eventConsumerWorker.on("completed", (job) => {
+            logger.info(
+                {
+                    jobId: job.id,
+                    eventId: job.data.eventId,
+                },
+                "Event consumer job completed",
+            );
+        });
+
+        eventConsumerWorker.on("failed", (job, error) => {
+            logger.error(
+                {
+                    jobId: job?.id,
+                    eventId: job?.data.eventId,
+                    err: error,
+                },
+                "Event consumer job failed",
+            );
+        });
+
+        eventConsumerWorker.on("error", (error) => {
+            workerHealthRegistry.markError(
+                "eventConsumer",
+                error,
+            );
+
+            logger.error(
+                { err: error },
+                "Event consumer worker error",
+            );
+        });
+
+        await eventConsumerWorker.waitUntilReady();
+
+        workerHealthRegistry.markRunning("eventConsumer");
+
+        logger.info("Event consumer worker started");
+    } catch (error) {
+        workerHealthRegistry.markError("eventConsumer", error);
+
+        if (eventConsumerWorker) {
+            const worker = eventConsumerWorker;
+            eventConsumerWorker = null;
+
+            await worker.close().catch((closeError) => {
+                logger.error(
+                    { err: closeError },
+                    "Failed to close event consumer worker after startup failure",
+                );
+            });
         }
-    );
 
-    eventConsumerWorker.on("ready", () => {
-        logger.info("Event consumer worker is ready");
-    });
+        if (workerConnection) {
+            const connection = workerConnection;
+            workerConnection = null;
 
-    eventConsumerWorker.on("completed", (job) => {
-        logger.info(
-            {
-                jobId: job.id,
-                eventId: job.data.eventId,
-            },
-            "Event consumer job completed"
-        );
-    });
+            await connection.quit().catch((connectionError) => {
+                logger.error(
+                    { err: connectionError },
+                    "Failed to close event consumer Redis connection after startup failure",
+                );
+            });
+        }
 
-    eventConsumerWorker.on("failed", (job, error) => {
-        logger.error(
-            {
-                jobId: job?.id,
-                eventId: job?.data.eventId,
-                error: error.message,
-            },
-            "Event consumer job failed"
-        );
-    });
-
-    eventConsumerWorker.on("error", (error) => {
-        logger.error(
-            { error: error.message },
-            "Event consumer worker error"
-        );
-    });
-
-    await eventConsumerWorker.waitUntilReady();
-
-    logger.info("Event consumer worker started");
+        throw error;
+    }
 }
 
 export async function stopEventConsumerWorker(): Promise<void> {
@@ -213,6 +257,8 @@ export async function stopEventConsumerWorker(): Promise<void> {
 
         await connection.quit();
     }
+
+    workerHealthRegistry.markStopped("eventConsumer");
 
     logger.info("Event consumer worker stopped");
 }

@@ -6,13 +6,17 @@ import { redisManager } from "../../../config/redis.js";
 
 import { eventQueue } from "../../../infrastructure/queue/event.queue.js";
 import { deliveryQueue } from "../../../infrastructure/queue/delivery.queue.js";
+import { workerHealthRegistry } from "../../../infrastructure/workers/worker-health.registry.js";
 
 type ComponentStatus = "HEALTHY" | "UNHEALTHY";
 
 export class SystemHealthRepository {
     private async checkMongoDB() {
         try {
-            if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+            if (
+                mongoose.connection.readyState !== 1 ||
+                !mongoose.connection.db
+            ) {
                 throw new Error("MongoDB is not connected");
             }
 
@@ -72,6 +76,24 @@ export class SystemHealthRepository {
         }
     }
 
+    private checkWorkers() {
+        const workers = workerHealthRegistry.getSnapshot();
+
+        const allRunning = workers.every(
+            (worker) => worker.status === "RUNNING",
+        );
+
+        return {
+            status: allRunning
+                ? ("HEALTHY" as ComponentStatus)
+                : ("UNHEALTHY" as ComponentStatus),
+            message: allRunning
+                ? "All workers are running"
+                : "One or more workers are not running",
+            workers,
+        };
+    }
+
     async getSystemHealth() {
         const [
             mongodb,
@@ -85,11 +107,14 @@ export class SystemHealthRepository {
             this.checkQueue(deliveryQueue),
         ]);
 
+        const workersHealth = this.checkWorkers();
+
         const components = {
             mongodb,
             applicationRedis,
             eventQueue: eventQueueHealth,
             deliveryQueue: deliveryQueueHealth,
+            workers: workersHealth,
         };
 
         const allHealthy = Object.values(components).every(

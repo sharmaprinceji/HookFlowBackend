@@ -1,7 +1,15 @@
 
 import { logger } from "../../config/logger.js";
+
 import { deliveryQueue } from "../queue/delivery.queue.js";
-import { deliveryRepository } from "../../modules/deliveries/repositories/delivery.repository.js";
+
+import {
+    deliveryRepository,
+} from "../../modules/deliveries/repositories/delivery.repository.js";
+
+import {
+    workerHealthRegistry,
+} from "./worker-health.registry.js";
 
 const POLL_INTERVAL_MS = 5000;
 const BATCH_SIZE = 100;
@@ -10,8 +18,39 @@ const STALE_LOCK_TIMEOUT_MS = 60_000;
 let running = false;
 let dispatcherPromise: Promise<void> | null = null;
 
+let delayTimer: ReturnType<typeof setTimeout> | null = null;
+let resolveDelay: (() => void) | null = null;
+
+/**
+ * Interruptible sleep.
+ * Allows graceful shutdown without waiting for the polling interval.
+ */
 function sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+    return new Promise((resolve) => {
+        resolveDelay = resolve;
+
+        delayTimer = setTimeout(() => {
+            delayTimer = null;
+            resolveDelay = null;
+            resolve();
+        }, ms);
+    });
+}
+
+/**
+ * Interrupt pending sleep during shutdown.
+ */
+function clearSleep(): void {
+    if (delayTimer) {
+        clearTimeout(delayTimer);
+        delayTimer = null;
+    }
+
+    if (resolveDelay) {
+        const resolve = resolveDelay;
+        resolveDelay = null;
+        resolve();
+    }
 }
 
 /**
@@ -28,19 +67,19 @@ async function recoverStaleDeliveries(): Promise<void> {
     );
 
     if (
-    result.recovered > 0 ||
-    result.failed > 0 ||
-    result.succeeded > 0
-) {
-    logger.warn(
-        {
-            recovered: result.recovered,
-            failed: result.failed,
-            succeeded: result.succeeded,
-        },
-        "Stale delivery recovery completed",
-    );
-}
+        result.recovered > 0 ||
+        result.failed > 0 ||
+        result.succeeded > 0
+    ) {
+        logger.warn(
+            {
+                recovered: result.recovered,
+                failed: result.failed,
+                succeeded: result.succeeded,
+            },
+            "Stale delivery recovery completed",
+        );
+    }
 }
 
 /**
@@ -57,7 +96,7 @@ async function dispatchOneDelivery(
     if (existingJob) {
         const state = await existingJob.getState();
 
-        // These jobs are already scheduled or being processed.
+        // Already scheduled or being processed.
         if (
             state === "active" ||
             state === "waiting" ||
@@ -68,7 +107,7 @@ async function dispatchOneDelivery(
             return;
         }
 
-        // A completed or failed job must not block a legitimate retry.
+        // Completed or failed jobs must not block a legitimate retry.
         if (state === "completed" || state === "failed") {
             await existingJob.remove();
         } else {
@@ -76,6 +115,7 @@ async function dispatchOneDelivery(
                 { deliveryId, jobId, state },
                 "Existing delivery job has an unexpected state; skipping dispatch",
             );
+
             return;
         }
     }
@@ -99,14 +139,23 @@ async function dispatchOneDelivery(
  * Dispatch deliveries waiting for retry.
  */
 async function dispatchRetryableDeliveries(): Promise<void> {
-    const deliveries = await deliveryRepository.findRetryable(BATCH_SIZE);
+    const deliveries = await deliveryRepository.findRetryable(
+        BATCH_SIZE,
+    );
 
     for (const delivery of deliveries) {
+        if (!running) {
+            break;
+        }
+
         const deliveryId = delivery._id.toString();
         const nextAttempt = delivery.attempts + 1;
 
         try {
-            await dispatchOneDelivery(deliveryId, nextAttempt);
+            await dispatchOneDelivery(
+                deliveryId,
+                nextAttempt,
+            );
         } catch (error) {
             logger.error(
                 {
@@ -127,6 +176,11 @@ async function runDispatcher(): Promise<void> {
     while (running) {
         try {
             await recoverStaleDeliveries();
+
+            if (!running) {
+                break;
+            }
+
             await dispatchRetryableDeliveries();
         } catch (error) {
             logger.error(
@@ -141,24 +195,87 @@ async function runDispatcher(): Promise<void> {
     }
 }
 
+/**
+ * Start delivery retry dispatcher.
+ */
 export async function startDeliveryRetryDispatcher(): Promise<void> {
-    if (running) {
+    if (dispatcherPromise) {
+        logger.warn(
+            "Delivery retry dispatcher is already running or shutting down",
+        );
+
         return;
     }
 
-    running = true;
-    dispatcherPromise = runDispatcher();
+    workerHealthRegistry.markStarting(
+        "deliveryRetryDispatcher",
+    );
 
-    logger.info("Delivery retry dispatcher started");
+    try {
+        running = true;
+
+        dispatcherPromise = runDispatcher();
+
+        workerHealthRegistry.markRunning(
+            "deliveryRetryDispatcher",
+        );
+
+        logger.info("Delivery retry dispatcher started");
+    } catch (error) {
+        running = false;
+
+        workerHealthRegistry.markError(
+            "deliveryRetryDispatcher",
+            error,
+        );
+
+        logger.error(
+            { err: error },
+            "Failed to start delivery retry dispatcher",
+        );
+
+        throw error;
+    }
 }
 
+/**
+ * Stop delivery retry dispatcher gracefully.
+ */
 export async function stopDeliveryRetryDispatcher(): Promise<void> {
-    running = false;
-
-    if (dispatcherPromise) {
-        await dispatcherPromise;
-        dispatcherPromise = null;
+    if (!dispatcherPromise) {
+        return;
     }
 
-    logger.info("Delivery retry dispatcher stopped");
+    running = false;
+
+    // Interrupt pending polling delay.
+    clearSleep();
+
+    const currentDispatcher = dispatcherPromise;
+
+    try {
+        await currentDispatcher;
+
+        workerHealthRegistry.markStopped(
+            "deliveryRetryDispatcher",
+        );
+
+        logger.info("Delivery retry dispatcher stopped");
+    } catch (error) {
+        workerHealthRegistry.markError(
+            "deliveryRetryDispatcher",
+            error,
+        );
+
+        logger.error(
+            { err: error },
+            "Failed to stop delivery retry dispatcher cleanly",
+        );
+
+        throw error;
+    } finally {
+        if (dispatcherPromise === currentDispatcher) {
+            dispatcherPromise = null;
+        }
+    }
 }

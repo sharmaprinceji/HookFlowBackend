@@ -91,6 +91,18 @@ export class ApiKeyService {
       );
     }
 
+    if (
+      typeof data.name !== "string" ||
+      data.name.trim().length < 2 ||
+      data.name.trim().length > 100
+    ) {
+      throw new AppError(
+        "API key name must be between 2 and 100 characters",
+        400,
+        "INVALID_API_KEY_NAME"
+      );
+    }
+
     const { apiKey, keyPrefix } = this.generateApiKey();
 
     const keyHash = this.hashApiKey(apiKey);
@@ -98,9 +110,9 @@ export class ApiKeyService {
     const expiresAt =
       data.expiresInDays !== undefined
         ? new Date(
-            Date.now() +
-              data.expiresInDays * 24 * 60 * 60 * 1000
-          )
+          Date.now() +
+          data.expiresInDays * 24 * 60 * 60 * 1000
+        )
         : null;
 
     const savedApiKey = await apiKeyRepository.create({
