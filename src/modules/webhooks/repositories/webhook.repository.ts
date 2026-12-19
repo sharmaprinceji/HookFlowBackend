@@ -2,6 +2,7 @@
 import { Types } from "mongoose";
 import {
   WebhookModel,
+  WebhookStatus,
   type WebhookDocument,
   type IWebhook,
 } from "../models/webhook.model.js";
@@ -99,7 +100,7 @@ export class WebhookRepository {
         $set: updateData,
       },
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
       }
     ).exec();
@@ -122,6 +123,21 @@ export class WebhookRepository {
     }).exec();
 
     return result.deletedCount === 1;
+  }
+
+  async findActiveByEvent(
+    userId: string,
+    eventName: string
+  ): Promise<WebhookDocument[]> {
+    if (!Types.ObjectId.isValid(userId)) {
+      return [];
+    }
+
+    return WebhookModel.find({
+      userId: new Types.ObjectId(userId),
+      status: WebhookStatus.ACTIVE,
+      events: eventName,
+    }).exec();
   }
 }
 

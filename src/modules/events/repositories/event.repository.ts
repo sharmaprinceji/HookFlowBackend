@@ -139,11 +139,23 @@ export class EventRepository {
                 $set: { status },
             },
             {
-                new: true,
+                returnDocument: "after",
                 runValidators: true,
             }
         ).exec();
     }
+
+    async findByIdForProcessing(
+  eventId: string
+): Promise<EventDocument | null> {
+  if (!Types.ObjectId.isValid(eventId)) {
+    return null;
+  }
+
+  return EventModel.findById(
+    new Types.ObjectId(eventId)
+  ).exec();
+}
 }
 
 export const eventRepository = new EventRepository();

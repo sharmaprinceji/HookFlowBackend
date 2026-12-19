@@ -61,7 +61,7 @@ export class OutboxRepository {
         },
       },
       {
-        new: true,
+         returnDocument: "after",
         sort: {
           createdAt: 1,
         },
