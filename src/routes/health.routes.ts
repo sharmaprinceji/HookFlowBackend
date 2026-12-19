@@ -1,35 +1,26 @@
 
-import { Router } from "express";
-import mongoose from "mongoose";
-import { redisManager } from "../config/redis";
+import { Router, type Request, type Response } from "express";
+import { systemHealthController } from "../modules/health/controllers/system-health.controller.js";
 
 const router = Router();
 
-// Liveness: Node process is running
-router.get("/live", (_req, res) => {
-  res.status(200).json({
-    success: true,
-    status: "alive",
-    timestamp: new Date().toISOString(),
-  });
-});
+// Detailed infrastructure and application health.
+router.get(
+    "/",
+    systemHealthController.getSystemHealth.bind(systemHealthController),
+);
 
-// Readiness: Required infrastructure is available
-router.get("/ready", (_req, res) => {
-  const mongodb = mongoose.connection.readyState === 1;
-  const redis = redisManager.isReady();
-
-  const ready = mongodb && redis;
-
-  res.status(ready ? 200 : 503).json({
-    success: ready,
-    status: ready ? "ready" : "not_ready",
-    services: {
-      mongodb: mongodb ? "connected" : "disconnected",
-      redis: redis ? "connected" : "disconnected",
+// Liveness check.
+router.get(
+    "/live",
+    (_req: Request, res: Response) => {
+        return res.status(200).json({
+            success: true,
+            status: "alive",
+            service: "hookflow-backend",
+            timestamp: new Date().toISOString(),
+        });
     },
-    timestamp: new Date().toISOString(),
-  });
-});
+);
 
 export default router;

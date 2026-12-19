@@ -1,11 +1,20 @@
-import type { JwtPayload } from "../shared/utils/jwt.util.js";
 
 declare global {
   namespace Express {
     interface Request {
-      user?: JwtPayload;
+      user?: {
+        userId: string;
+        email: string;
+        sessionId: string;
+        role: "USER" | "ADMIN";
+      };
+
+      apiKeyAuth?: {
+        userId: string;
+        apiKeyId: string;
+      };
     }
   }
 }
 
-export {};
+export { };

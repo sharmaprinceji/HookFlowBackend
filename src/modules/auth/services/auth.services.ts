@@ -275,67 +275,34 @@ class AuthService {
     };
   }
 
-  async logout(data: RefreshTokenDTO): Promise<void> {
-    let payload;
-
-    // 1. Verify refresh token.
-    try {
-      payload = verifyRefreshToken(data.refreshToken);
-    } catch {
-      throw new AppError(
-        "Invalid or expired refresh token",
-        401,
-        "INVALID_REFRESH_TOKEN"
-      );
-    }
-
-    // 2. Find active session.
-    const session = await sessionRepository.findActiveById(
-      payload.sessionId
+  async logout(
+    userId: string,
+    sessionId: string
+  ): Promise<void> {
+    const revoked = await sessionRepository.revokeSessionById(
+      sessionId,
+      userId
     );
 
-    if (!session) {
+    if (!revoked) {
       throw new AppError(
         "Session is invalid, expired, or already revoked",
         401,
         "SESSION_NOT_ACTIVE"
       );
     }
-
-    // 3. Verify session ownership.
-    if (session.userId.toString() !== payload.userId) {
-      throw new AppError(
-        "Invalid refresh token",
-        401,
-        "INVALID_REFRESH_TOKEN"
-      );
-    }
-
-    // 4. Verify that this exact refresh token is current.
-    const refreshTokenHash = hashRefreshToken(data.refreshToken);
-
-    if (refreshTokenHash !== session.refreshTokenHash) {
-      throw new AppError(
-        "Invalid or already rotated refresh token",
-        401,
-        "INVALID_REFRESH_TOKEN"
-      );
-    }
-
-    // 5. Revoke the session atomically.
-    const revoked = await sessionRepository.revokeSession(
-      payload.sessionId,
-      refreshTokenHash
-    );
-
-    if (!revoked) {
-      throw new AppError(
-        "Session could not be revoked",
-        401,
-        "SESSION_NOT_ACTIVE"
-      );
-    }
   }
+
+  async logoutAll(
+    userId: string
+  ): Promise<{ revokedSessions: number }> {
+    const revokedSessions =
+      await sessionRepository.revokeAllUserSessions(userId);
+
+    return { revokedSessions };
+  }
+
+
 }
 
 export const authService = new AuthService();

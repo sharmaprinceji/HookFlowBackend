@@ -1,19 +1,23 @@
 
 import mongoose from "mongoose";
-import { env } from "./env";
+import { env } from "./env.js";
+import { logger } from "./logger.js";
 
 class Database {
-  private isConnected = false;
+  private eventsRegistered = false;
 
   async connect(): Promise<void> {
-    if (this.isConnected) {
+    if (mongoose.connection.readyState === 1) {
+      logger.info("MongoDB is already connected");
       return;
     }
 
     try {
       mongoose.set("strictQuery", true);
 
-      const connection = await mongoose.connect(env.MONGODB_URI, {
+      this.registerConnectionEvents();
+
+      await mongoose.connect(env.MONGODB_URI, {
         maxPoolSize: 10,
         minPoolSize: 2,
         serverSelectionTimeoutMS: 10000,
@@ -21,61 +25,66 @@ class Database {
         connectTimeoutMS: 10000,
       });
 
-      this.isConnected = true;
-
-      console.log(
-        `MongoDB connected: ${connection.connection.host}`
+      logger.info(
+        { host: mongoose.connection.host },
+        "MongoDB connected successfully"
       );
-
-      this.registerConnectionEvents();
     } catch (error) {
-      this.isConnected = false;
-
-      console.error("MongoDB connection failed:", error);
+      logger.error(
+        { err: error },
+        "MongoDB connection failed"
+      );
 
       throw error;
     }
   }
 
   private registerConnectionEvents(): void {
+    if (this.eventsRegistered) return;
+
+    this.eventsRegistered = true;
+
     mongoose.connection.on("connected", () => {
-      console.log("MongoDB connection established");
-      this.isConnected = true;
+      logger.info("MongoDB connection established");
     });
 
     mongoose.connection.on("disconnected", () => {
-      console.warn("MongoDB disconnected");
-      this.isConnected = false;
+      logger.warn("MongoDB disconnected");
     });
 
-    mongoose.connection.on("error", (error) => {
-      console.error("MongoDB runtime error:", error);
+    mongoose.connection.on("error", (error: Error) => {
+      logger.error(
+        { err: error },
+        "MongoDB runtime error"
+      );
     });
 
     mongoose.connection.on("reconnected", () => {
-      console.log("MongoDB reconnected");
-      this.isConnected = true;
+      logger.info("MongoDB reconnected");
     });
   }
 
   async disconnect(): Promise<void> {
-    if (!this.isConnected) {
+    if (mongoose.connection.readyState === 0) {
       return;
     }
 
     try {
       await mongoose.disconnect();
-      this.isConnected = false;
 
-      console.log("MongoDB disconnected successfully");
+      logger.info("MongoDB disconnected successfully");
     } catch (error) {
-      console.error("MongoDB disconnection failed:", error);
+      logger.error(
+        { err: error },
+        "MongoDB disconnection failed"
+      );
+
       throw error;
     }
   }
 
   getConnectionStatus(): boolean {
-    return this.isConnected;
+    return mongoose.connection.readyState === 1;
   }
 }
 

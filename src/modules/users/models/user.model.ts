@@ -11,12 +11,18 @@ export enum UserStatus {
   SUSPENDED = "SUSPENDED",
 }
 
+export enum UserRole {
+  USER = "USER",
+  ADMIN = "ADMIN",
+}
+
 export interface IUser {
   name: string;
   email: string;
   passwordHash: string;
   status: UserStatus;
   emailVerified: boolean;
+  role: UserRole;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -52,6 +58,12 @@ const userSchema = new Schema<IUser>(
       type: String,
       enum: Object.values(UserStatus),
       default: UserStatus.ACTIVE,
+    },
+    role: {
+      type: String,
+      enum: Object.values(UserRole),
+      default: UserRole.USER,
+      required: true,
     },
 
     emailVerified: {

@@ -4,13 +4,28 @@ import helmet from "helmet";
 import cors from "cors";
 import compression from "compression";
 import cookieParser from "cookie-parser";
-import pinoHttp from "pino-http";
+import { pinoHttp } from "pino-http";
 
-import { env } from "./config/env";
-import { logger } from "./config/logger";
+import { env } from "./config/env.js";
+import { logger } from "./config/logger.js";
 
-import healthRoutes from "./shared/routes/health.routes";
-import authRoutes from "./modules/auth/routes/auth.routes";
+import healthRoutes from "./shared/routes/health.routes.js";
+import authRoutes from "./modules/auth/routes/auth.routes.js"; 
+import healthroutes from "./routes/health.routes.js";
+import userRoutes from "./modules/users/routes/user.routes.js";
+import auditLogRoutes from "./modules/users/routes/audit-log.routes.js";
+import webhookRoutes from "./modules/webhooks/routes/webhook.routes.js";
+import apiKeyRoutes from "./modules/api-keys/routes/api-key.routes.js";
+import eventRoutes from "./modules/events/routes/event.routes.js";
+import deliveryAttemptRoutes from "./modules/deliveries/routes/delivery-attempt.routes.js";
+import dlqRoutes from "./modules/dlq/routes/dlq.routes.js";
+import metricsRoutes from "./modules/metrics/routes/metrics.routes.js";
+import deliveryLogsRoutes from "./modules/deliveries/routes/delivery-logs.routes.js";
+import webhookHealthRoutes from "./modules/webhooks/routes/webhook-health.routes.js";
+
+
+
+
 
 const app = express();
 
@@ -47,6 +62,19 @@ app.use(
 app.use("/health", healthRoutes);
 
 app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/health",healthroutes);
+app.use("/api/v1/users", userRoutes);
+app.use("/api/v1/users/audit-logs", auditLogRoutes);
+app.use("/api/v1/webhooks", webhookRoutes);
+app.use("/api/v1/api-keys", apiKeyRoutes);
+app.use("/api/v1/events", eventRoutes);
+app.use("/api/v1/deliveries", deliveryAttemptRoutes);
+app.use("/api/v1/dlq", dlqRoutes);
+app.use("/api/v1/metrics", metricsRoutes);
+app.use("/api/v1/deliveries", deliveryLogsRoutes);
+app.use("/api/v1/webhooks", webhookHealthRoutes);
+
+
 
 // Root route
 app.get("/", (_req, res) => {
