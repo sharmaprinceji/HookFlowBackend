@@ -25,8 +25,19 @@ export const logger = pino({
       "cookie",
       "headers.authorization",
       "headers.cookie",
+
+      // HTTP request headers
+      "req.headers.authorization",
+      "req.headers.cookie",
+
+      // HTTP response headers
+      "res.headers.set-cookie",
+
+      // Sensitive credentials
       "apiKey",
+      "*.apiKey",
       "secret",
+      "*.secret",
     ],
     censor: "[REDACTED]",
   },

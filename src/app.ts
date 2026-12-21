@@ -22,6 +22,7 @@ import dlqRoutes from "./modules/dlq/routes/dlq.routes.js";
 import metricsRoutes from "./modules/metrics/routes/metrics.routes.js";
 import deliveryLogsRoutes from "./modules/deliveries/routes/delivery-logs.routes.js";
 import webhookHealthRoutes from "./modules/webhooks/routes/webhook-health.routes.js";
+import aiRoutes from "./ai/routes/ai.routes.js";
 
 
 
@@ -75,6 +76,7 @@ app.use("/api/v1/dlq", dlqRoutes);
 app.use("/api/v1/metrics", metricsRoutes);
 app.use("/api/v1/deliveries", deliveryLogsRoutes);
 app.use("/api/v1/webhooks", webhookHealthRoutes);
+app.use("/api/v1/ai", aiRoutes);
 
 
 
