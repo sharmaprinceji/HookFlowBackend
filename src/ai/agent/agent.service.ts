@@ -357,6 +357,8 @@ export class AgentService {
             activeConversationId = conversation._id.toString();
         }
 
+        onConversation?.(activeConversationId);
+
         const releaseLock = await conversationLockService.acquire(
             `${userId}:${activeConversationId}`,
         );
