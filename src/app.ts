@@ -28,6 +28,8 @@ import webhookHealthRoutes from "./modules/webhooks/routes/webhook-health.routes
 
 
 const app = express();
+// Trust only the local Nginx reverse proxy
+app.set("trust proxy", "loopback");
 
 // Security middleware
 app.use(helmet());
