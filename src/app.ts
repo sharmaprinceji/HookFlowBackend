@@ -66,8 +66,9 @@ app.use("/health", healthRoutes);
 
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/health",healthroutes);
-app.use("/api/v1/users", userRoutes);
+// Mount the more specific path before /users/:id to avoid route shadowing.
 app.use("/api/v1/users/audit-logs", auditLogRoutes);
+app.use("/api/v1/users", userRoutes);
 app.use("/api/v1/webhooks", webhookRoutes);
 app.use("/api/v1/api-keys", apiKeyRoutes);
 app.use("/api/v1/events", eventRoutes);
