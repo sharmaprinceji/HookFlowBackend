@@ -10,15 +10,20 @@
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js",
     "test:watch": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --watch",
-    "test:coverage": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --coverage"
+    "test:coverage": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --coverage",
+    "rag:ingest": "tsx src/ai/rag/scripts/ingest-knowledge.ts",
+    "rag:test-embedding": "tsx src/ai/rag/scripts/test-embedding.ts",
+    "rag:test-retrieval": "tsx src/ai/rag/scripts/test-retrieval.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@google/genai": "^3.12.0",
     "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/server": "^2.6.0",
+    "@qdrant/js-client-rest": "^1.21.0",
     "bcryptjs": "^3.0.3",
     "bullmq": "^6.7.10",
     "compression": "^1.8.2",
